@@ -15,24 +15,27 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #ifdef USE_GPU
 	int device=-1;
 	cudaGetDevice(&device);
-	Complex	*x, *xi, *R1 ; Complex_f *xi_f, *R1_f, *clover[nc];
+	Complex *xi, *x, *R1 ; Complex_f  *xi_f, *R1_f, *clover[nc];
 #ifdef _DEBUG
 	cudaMallocManaged((void **)&R1,kferm*sizeof(Complex), cudaMemAttachGlobal);
 	cudaMallocManaged((void **)&R1_f,kferm*sizeof(Complex_f), cudaMemAttachGlobal);
+	cudaMallocManaged((void **)&xi,kferm*sizeof(Complex), cudaMemAttachGlobal);
+	cudaMallocManaged((void **)&x,kfermHalo*sizeof(Complex), cudaMemAttachGlobal);
 #else
 	cudaMallocAsync((void **)&R1,kferm*sizeof(Complex),streams[0]);
-	cudaMallocAsync((void **)&R1_f,kferm*sizeof(Complex_f),streams[0]);
+	cudaMallocAsync((void **)&R1_f,kferm*sizeof(Complex_f),streams[1]);
+	cudaMallocAsync((void **)&xi,kferm*sizeof(Complex), streams[2]);
+	cudaMallocAsync((void **)&x,kfermHalo*sizeof(Complex), streams[3]);
 #endif
-	cudaMallocManaged((void **)&x,kfermHalo*sizeof(Complex), cudaMemAttachGlobal);
-	cudaMallocManaged((void **)&xi,kferm*sizeof(Complex), cudaMemAttachGlobal);
+	//Managed so we can generate PRNG values on CPU, then convert to float on GPU.
 	cudaMallocManaged((void **)&xi_f,kfermHalo*sizeof(Complex_f), cudaMemAttachGlobal);
 #else
 	Complex_f *clover[nc];
-	Complex *x =(Complex *)aligned_alloc(AVX,kfermHalo*sizeof(Complex));
-	Complex *xi =(Complex *)aligned_alloc(AVX,kferm*sizeof(Complex));
-	Complex_f *xi_f =(Complex_f *)aligned_alloc(AVX,kfermHalo*sizeof(Complex_f));
-	Complex_f *R1_f = (Complex_f *)aligned_alloc(AVX,kferm*sizeof(Complex_f));
 	Complex *R1 = (Complex *)aligned_alloc(AVX,kferm*sizeof(Complex));
+	Complex_f *R1_f = (Complex_f *)aligned_alloc(AVX,kferm*sizeof(Complex_f));
+	Complex *xi =(Complex *)aligned_alloc(AVX,kferm*sizeof(Complex));
+	Complex *x =(Complex *)aligned_alloc(AVX,kfermHalo*sizeof(Complex));
+	Complex_f *xi_f =(Complex_f *)aligned_alloc(AVX,kfermHalo*sizeof(Complex_f));
 #endif
 	//Setting up noise. Again need that annoying stride 
 	for(unsigned short j=0;j<nc*ngorkov;j++){
@@ -42,10 +45,10 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #ifdef USE_GPU
 #if (nproc>1) //strided
 	for(unsigned short j=0;j<nc*ngorkov;j++){
-		cudaMemcpyAsync(x+j*kvolHalo, xi+j*kvol, kvol*sizeof(Complex),cudaMemcpyDefault,0);
+		cudaMemcpyAsync(x+j*kvolHalo, xi+j*kvol, kvol*sizeof(Complex),cudaMemcpyDefault,streams[0]);
 	}
 #else
-	cudaMemcpyAsync(x, xi, kferm*sizeof(Complex),cudaMemcpyDefault,0);
+	cudaMemcpyAsync(x, xi, kferm*sizeof(Complex),cudaMemcpyDefault,streams[0]);
 #endif
 #else
 #pragma omp parallel for
@@ -62,12 +65,12 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 	}
 	ComplexConvert(R1_f,R1,kferm,false,1);
 #ifdef USE_GPU
-	cudaFree(xi_f);	
 	cudaDeviceSynchronise();
+	cudaFree(xi_f);	
 #ifdef _DEBUG
 	cudaFree(R1_f);
 #else
-	cudaFreeAsync(R1_f,streams[0]);
+	cudaFreeAsync(R1_f,streams[1]);
 #endif
 	cudaMemcpyAsync(Phi, R1, kferm*sizeof(Complex),cudaMemcpyDefault,streams[0]);
 	cudaDeviceSynchronise();
@@ -99,6 +102,8 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #endif
 		return ITERLIM;
 	}
+
+//	ComplexConvert(xi_f, R1, kferm,true,1);
 #ifdef USE_GPU
 	cudaMemcpyAsync(xi,R1,kferm*sizeof(Complex),cudaMemcpyDefault,streams[0]);
 #ifdef _DEBUG
@@ -110,7 +115,6 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 	if(c_sw){
 		cudaFreeAsync(clover[0],streams[1]); cudaFreeAsync(clover[1],streams[2]);
 	}
-	cudaDeviceSynchronise();
 	cudaFreeAsync(R1,streams[0]);
 #endif
 	cudaDeviceSynchronise();
@@ -121,6 +125,8 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 	}
 	free(R1);
 #endif
+
+//Chiral condensate
 	*pbp = 0;
 #ifdef USE_BLAS
 	alignas(16) Complex buff;
@@ -129,18 +135,18 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 	for(unsigned short j=0;j<ngorkov*nc;j++){
 		buff=0;
 		cublasZdotc(cublas_handle,kvol,(cuDoubleComplex *)x+j*kvolHalo,1,(cuDoubleComplex *)xi+j*kvol,1,(cuDoubleComplex *)&buff);
-		*pbp+=creal(buff);
+		*pbp+=crealf(buff);
 	}
 #else
-	cublasZdotc(cublas_handle,kferm,(cuDoubleComplex *)x,1,(cuDoubleComplex *)xi,1,(cuDoubleComplex *)&buff);
-	*pbp+=creal(buff);
+	cublasZdotc(cublas_handle,kferm,(cuDoubleComplex *)x,1,(cuDoubleComplex*)xi,1,(cuDoubleComplex *)&buff);
+	*pbp+=crealf(buff);
 #endif
 	cudaDeviceSynchronise();
 #elif defined USE_BLAS
 	for(unsigned short j=0;j<ngorkov*nc;j++){
 		buff=0;
 		cblas_zdotc_sub(kvol, x+j*kvolHalo, 1, xi+j*kvol,  1, &buff);
-		*pbp+=creal(buff);
+		*pbp+=crealf(buff);
 	}
 #endif
 #else
@@ -153,8 +159,9 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #endif
 	*pbp/=4*gvol;
 
+//Diquark condensates
 	*qbqb=*qq=0;
-#if defined USE_BLAS
+#ifdef USE_BLAS
 	for(int idirac = 0; idirac<ndirac; idirac++){
 		int igork=idirac+4;
 		//Unrolling the colour indices, Then its just (@f$\gamma@f$_5*x)*@f$\Xi@f$ or (@f$\gamma@f$_5*@f$\Xi@f$)*x 
@@ -163,7 +170,6 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 			alignas(16) Complex dot=0;
 			//Because we have kvol on the outer index and are summing over it, we set the
 			//step for BLAS to be ngorkov*nc=16. 
-			//Does this make sense to do on the GPU?
 #ifdef USE_GPU
 			cublasZdotc(cublas_handle,kvol,(cuDoubleComplex *)x+kvolHalo*(idirac*nc+ic),1,(cuDoubleComplex *)xi+kvol*(igork*nc+ic), 1,(cuDoubleComplex *)&dot);
 #else
@@ -181,14 +187,16 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #else
 	//What is the optimal order to evaluate these in?
 #pragma omp parallel for simd collapse(2) aligned(x,xi:AVX) reduction(*qq,*qbqb:+)
-	for(int idirac = 0; idirac<ndirac; idirac++)
-		for(int i=0; i<kvol; i++){
+	for(int i=0; i<kvol; i++)
+		for(int idirac = 0; idirac<ndirac; idirac++){
 			int igork=idirac+4;
-			*qbqb+=gamval[4*ndirac+idirac]*conj(x[i+kvolHalo*(idirac*nc)])*xi[i+kvol*(igork*nc)];
-			*qbqb+=gamval[4*ndirac+idirac]*conj(x[i+kvolHalo*(idirac*nc+1)])*xi[i+kvol*(igork*nc+1)];
-			*qq-=gamval[4*ndirac+idirac]*conj(x[i+kvolHalo*(igork*nc)])*xi[i+kvol*(idirac*nc)];
-			*qq-=gamval[4*ndirac+idirac]*conj(x[i+kvolHalo*(igork*nc+1)])*xi[i+kvol*(idirac*nc+1)];
+			*qbqb+=conj(x[i+kvolHalo*(idirac*nc)])*xi[i+kvol*(igork*nc)];
+			*qbqb+=conj(x[i+kvolHalo*(idirac*nc+1)])*xi[i+kvol*(igork*nc+1)];
+			*qq-=conj(x[i+kvolHalo*(igork*nc)])*xi[i+kvol*(idirac*nc)];
+			*qq-=conj(x[i+kvolHalo*(igork*nc+1)])*xi[i+kvol*(idirac*nc+1)];
 		}
+		*qbqb*=gamval[4*ndirac+idirac];
+		*qq*=gamval[4*ndirac+idirac];
 #endif
 	//In the FORTRAN Code dsum was used instead despite qq and qbqb being complex
 	//Since we only care about the real part this shouldn't cause (m)any serious issues
@@ -196,10 +204,10 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 	Par_dsum((double *)qq); Par_dsum((double *)qbqb);
 #endif
 	*qq=(*qq+*qbqb)/(2*gvol);
-	Complex xu, xd, xuu, xdd;
+	double xu, xd, xuu, xdd;
 	xu=xd=xuu=xdd=0;
 
-	//Halos
+	//Number and energy density
 #if(npt>1)
 	ZHalo_swap_dir(x,16,3,DOWN);		ZHalo_swap_dir(x,16,3,UP);
 #endif
@@ -212,13 +220,17 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 	//Dirty CUDA work around since it won't convert thrust<complex> to double
 
 	//TODO: Make the code below CUDA friendly.
+#ifdef USE_GPU
+	cuDensities(&xu,&xd,&xuu,&xdd,ut,xi,x,dk[0][0],dk[1][0]);
+	cudaDeviceSynchronise();
+#else
 	for(unsigned short igorkov=0; igorkov<4; igorkov++){
 		const unsigned short igork1=gamin[3*ndirac+igorkov];
 		//For the C Version I'll try and factorise where possible
 #pragma omp parallel for simd aligned(dk,x,xi:AVX)  reduction(+:xu) 
 		for(unsigned int i = 0; i<kvol; i++){
 			unsigned int did=id[3*kvol+i];
-			xu+=dk[1][did]*(conj(x[did+kvolHalo*(igorkov*nc)])*(\
+			xu+=dk[1][did]*creal(conj(x[did+kvolHalo*(igorkov*nc)])*(\
 						ut[0][did+kvolHalo*3]*(xi[i+kvol*(igork1*nc)]-xi[i+kvol*(igorkov*nc)])+\
 						ut[1][did+kvolHalo*3]*(xi[i+kvol*(igork1*nc+1)]-xi[i+kvol*(igorkov*nc+1)]) )+\
 					conj(x[did+kvolHalo*(igorkov*nc+1)])*(\
@@ -231,7 +243,7 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #pragma omp parallel for simd aligned(dk,x,xi:AVX)  reduction(+:xd) 
 		for(unsigned int i = 0; i<kvol; i++){
 			unsigned int uid=iu[3*kvol+i];
-			xd+=dk[0][i]*(conj(x[uid+kvolHalo*(igorkov*nc)])*(\
+			xd+=dk[0][i]*creal(conj(x[uid+kvolHalo*(igorkov*nc)])*(\
 						conj(ut[0][i+kvolHalo*3])*(xi[i+kvol*(igork1*nc)]+xi[i+kvol*(igorkov*nc)])-\
 						ut[1][i+kvolHalo*3]*(xi[i+kvol*(igork1*nc+1)]+xi[i+kvol*(igorkov*nc+1)]) )+\
 					conj(x[uid+kvolHalo*(igorkov*nc+1)])*(\
@@ -244,7 +256,7 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #pragma omp parallel for simd aligned(dk,x,xi:AVX)  reduction(+:xuu) 
 		for(unsigned int i = 0; i<kvol; i++){
 			unsigned int did=id[3*kvol+i];
-			xuu-=dk[0][did]*(conj(x[did+kvolHalo*(igorkovPP*nc)])*(\
+			xuu-=dk[0][did]*creal(conj(x[did+kvolHalo*(igorkovPP*nc)])*(\
 						ut[0][did+kvolHalo*3]*(xi[i+kvol*(igork1PP*nc)]-xi[i+kvol*(igorkovPP*nc)])+\
 						ut[1][did+kvolHalo*3]*(xi[i+kvol*(igork1PP*nc+1)]-xi[i+kvol*(igorkovPP*nc+1)]) )+\
 					conj(x[did+kvolHalo*(igorkovPP*nc+1)])*(\
@@ -257,7 +269,7 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 #pragma omp parallel for simd aligned(dk,x,xi:AVX)  reduction(+:xdd) 
 		for(unsigned int i = 0; i<kvol; i++){
 			unsigned int uid=iu[3*kvol+i];
-			xdd-=dk[1][i]*(conj(x[uid+kvolHalo*(igorkovPP*nc)])*(\
+			xdd-=dk[1][i]*creal(conj(x[uid+kvolHalo*(igorkovPP*nc)])*(\
 						conj(ut[0][i+kvolHalo*3])*(xi[i+kvol*(igork1PP*nc)]+xi[i+kvol*(igorkovPP*nc)])-\
 						ut[1][i+kvolHalo*3]*(xi[i+kvol*(igork1PP*nc+1)]+xi[i+kvol*(igorkovPP*nc+1)]) )+\
 					conj(x[uid+kvolHalo*(igorkovPP*nc+1)])*(\
@@ -265,8 +277,9 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 						conj(ut[1][i+kvolHalo*3])*(xi[i+kvol*(igorkovPP*nc)]+xi[i+kvol*(igork1PP*nc)]) ) );
 		}
 	}
-	*endenf=creal(xu-xd-xuu+xdd);
-	*denf=creal(xu+xd+xuu+xdd);
+#endif
+	*endenf=(xu-xd-xuu+xdd);
+	*denf=(xu+xd+xuu+xdd);
 
 #if(nproc>1)
 	Par_dsum(endenf); Par_dsum(denf);
@@ -274,14 +287,13 @@ int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbq
 	*endenf/=2*gvol; *denf/=2*gvol;
 	//Future task. Chiral susceptibility measurements
 #ifdef USE_GPU
-	cudaFree(x); cudaFree(xi);
-	//Revert index and gauge arrays
-	//	Transpose_z(ut[0],ndim,kvol);
-	//	Transpose_z(ut[1],ndim,kvol);
-	//Transpose_U(iu,ndim,kvol);
-	//Transpose_U(id,ndim,kvol);
+#ifdef __DEBUG
+	cudaFree(xi); cudaFree(x);
 #else
-	free(x); free(xi);
+	cudaFreeAsync(xi,streams[2]); cudaFreeAsync(x,streams[3]);
+#endif
+#else
+	free(xi); free(x);
 #endif
 	return 0;
 }

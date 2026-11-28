@@ -204,13 +204,9 @@ int main(int argc, char *argv[]){
 	Complex *sigval; Complex_f *sigval_f; unsigned short *sigin;
 #ifdef USE_GPU
 	//Managed here because it's easier to fill them on CPU
+	//Still needed as arrays for some GPU functions like Clov_Force. For those it is faster to use a lookup table.
 	cudaMallocManaged((void**)&iu,ndim*kvol*sizeof(int),cudaMemAttachGlobal);
 	cudaMallocManaged((void**)&id,ndim*kvol*sizeof(int),cudaMemAttachGlobal);
-
-	cudaMallocManaged((void **)&dk[0],(kvolHalo)*sizeof(double),cudaMemAttachGlobal);
-	cudaMallocManaged((void **)&dk[1],(kvolHalo)*sizeof(double),cudaMemAttachGlobal);
-	cudaMallocManaged((void **)&dk_f[0],(kvolHalo)*sizeof(float),cudaMemAttachGlobal);
-	cudaMallocManaged((void **)&dk_f[1],(kvolHalo)*sizeof(float),cudaMemAttachGlobal);
 
 	unsigned short	*gamin; Complex *gamval; Complex_f *gamval_f;
 	cudaMallocManaged((void **)&gamin,4*4*sizeof(short),cudaMemAttachGlobal);
@@ -220,12 +216,14 @@ int main(int argc, char *argv[]){
 	cudaMallocManaged((void **)&u[0],ndim*kvol*sizeof(Complex),cudaMemAttachGlobal);
 	cudaMallocManaged((void **)&u[1],ndim*kvol*sizeof(Complex),cudaMemAttachGlobal);
 	//Needs to be managed as fermionic.c still used them on CPU
+#ifdef _DEBUG
 	cudaMallocManaged((void **)&ut[0],ndim*(kvolHalo)*sizeof(Complex),cudaMemAttachGlobal);
 	cudaMallocManaged((void **)&ut[1],ndim*(kvolHalo)*sizeof(Complex),cudaMemAttachGlobal);
-#ifdef _DEBUG
 	cudaMallocManaged((void **)&ut_f[0],ndim*(kvolHalo)*sizeof(Complex_f),cudaMemAttachGlobal);
 	cudaMallocManaged((void **)&ut_f[1],ndim*(kvolHalo)*sizeof(Complex_f),cudaMemAttachGlobal);
 #else
+	cudaMalloc((void **)&ut[0],ndim*(kvolHalo)*sizeof(Complex));
+	cudaMalloc((void **)&ut[1],ndim*(kvolHalo)*sizeof(Complex));
 	cudaMalloc((void **)&ut_f[0],ndim*(kvolHalo)*sizeof(Complex_f));
 	cudaMalloc((void **)&ut_f[1],ndim*(kvolHalo)*sizeof(Complex_f));
 	//	cudaMalloc((void **)&ut[0],ndim*(kvolHalo)*sizeof(Complex));
@@ -237,18 +235,19 @@ int main(int argc, char *argv[]){
 
 	alignas(AVX) unsigned short gamin[16]; alignas(AVX) Complex gamval[20]; alignas(AVX) Complex_f gamval_f[20];
 
-	dk[0] = (double *)aligned_alloc(AVX,(kvolHalo)*sizeof(double));
-	dk[1] = (double *)aligned_alloc(AVX,(kvolHalo)*sizeof(double));
-	dk_f[0] = (float *)aligned_alloc(AVX,(kvolHalo)*sizeof(float));
-	dk_f[1] = (float *)aligned_alloc(AVX,(kvolHalo)*sizeof(float));
-
-	u[0] = (Complex *)aligned_alloc(AVX,ndim*kvol*sizeof(Complex));
 	u[1] = (Complex *)aligned_alloc(AVX,ndim*kvol*sizeof(Complex));
 	ut[0] = (Complex *)aligned_alloc(AVX,ndim*(kvolHalo)*sizeof(Complex));
 	ut[1] = (Complex *)aligned_alloc(AVX,ndim*(kvolHalo)*sizeof(Complex));
 	ut_f[0] = (Complex_f *)aligned_alloc(AVX,ndim*(kvolHalo)*sizeof(Complex_f));
 	ut_f[1] = (Complex_f *)aligned_alloc(AVX,ndim*(kvolHalo)*sizeof(Complex_f));
 #endif
+//Currently only needed as arrays for CPU
+	dk[0] = (double *)aligned_alloc(AVX,(kvolHalo)*sizeof(double));
+	dk[1] = (double *)aligned_alloc(AVX,(kvolHalo)*sizeof(double));
+	dk_f[0] = (float *)aligned_alloc(AVX,(kvolHalo)*sizeof(float));
+	dk_f[1] = (float *)aligned_alloc(AVX,(kvolHalo)*sizeof(float));
+
+	u[0] = (Complex *)aligned_alloc(AVX,ndim*kvol*sizeof(Complex));
 	/**
 	 * @subsection Initialisation
 	 *
@@ -401,7 +400,7 @@ int main(int argc, char *argv[]){
 	cudaMalloc((void **)&Phi, nf*kferm*sizeof(Complex));
 	cudaMalloc((void **)&dSdpi, kmom*sizeof(double));
 #endif
-
+	//Managed because it is filled from the PRNG on CPU.
 	cudaMallocManaged((void **)&pp, kmom*sizeof(double),cudaMemAttachGlobal);
 	cudaDeviceSynchronise();
 #else
@@ -449,6 +448,7 @@ int main(int argc, char *argv[]){
 			//or stick with MKL and synchronise/copy over the array
 #ifdef USE_GPU
 			Complex_f *R1_f,*R; Complex *R1;
+	//Managed because it is filled from the PRNG on CPU.
 			cudaMallocManaged((void **)&R,kfermHalo*sizeof(Complex_f),cudaMemAttachGlobal);
 #ifdef _DEBUG
 			cudaMallocManaged((void **)&R1, kferm*sizeof(Complex),cudaMemAttachGlobal);
@@ -834,7 +834,12 @@ int main(int argc, char *argv[]){
 #ifdef USE_GPU
 		char version[256];
 		int cuversion; cudaRuntimeGetVersion(&cuversion);
-		sprintf(version,"CUDA %d\tBlock: (%d,%d,%d)\tGrid: (%d,%d,%d)\n%s\n",cuversion,\
+		#ifdef __HIP_PLATFORM_AMD__
+		char comp[5]="ROCm";
+		#else
+		char comp[5]="CUDA";
+		#endif
+		sprintf(version,"%s %d\tBlock: (%d,%d,%d)\tGrid: (%d,%d,%d)\n%s\n",comp,cuversion,\
 				dimBlock.x,dimBlock.y,dimBlock.z,dimGrid.x,dimGrid.y,dimGrid.z,__VERSION__);
 #else
 		char *version=__VERSION__;

@@ -15,26 +15,6 @@
 #define HDSLASH_ATTR
 #endif
 
-namespace Device{
-	/**
-	 * @brief Performs a warp reduction for sum
-	 * @ingroup Helper
-	 *
-	 * @param[out,in] sdata:	The shared data array
-	 * @param[in] tid:		The thread ID
-	 *
-	 * @post	Sum written to zeroth index of @p sdata
-	 */
-	template <typename T,unsigned int bsize>
-		__device__ void warpReduce_sum(volatile T* sdata, const unsigned int tid){
-			if(bsize >= 64) sdata[tid] += sdata[tid + 32];
-			if(bsize >= 32) sdata[tid] += sdata[tid + 16];
-			if(bsize >= 16) sdata[tid] += sdata[tid + 8];
-			if(bsize >= 8) sdata[tid] += sdata[tid + 4];
-			if(bsize >= 4) sdata[tid] += sdata[tid + 2];
-			if(bsize >= 2) sdata[tid] += sdata[tid + 1];
-		}
-}
 namespace Kernels{
 
 #ifdef __HIP_PLATFORM_AMD__
@@ -592,83 +572,9 @@ namespace Kernels{
 		return;
 	}
 
-	/**
-	 * @brief Performs a block reduction for sum
-	 * @ingroup Helper
-	 *
-	 * @param[in] g_in_data:		The input global data array
-	 * @param[out] g_out_data:	The output global data array
-	 * @param[in] n:				The size of the input array
-	 *
-	 * @post sum saved in zeroth entry of @p g_out_data
-	 */
-	template <typename T,unsigned int bsize>
-		__global__ __launch_bounds__(__BSIZE__) void reduce_sum(T * __restrict__ g_in_data, T * __restrict__ g_out_data, const unsigned int n){
-			extern __shared__ T sdata[];  // stored in the shared memory
-
-			// Each thread loading one element from global onto shared memory
-			const unsigned short tid = threadIdx.x;
-			unsigned int i = blockIdx.x*(bsize*2) + tid;
-			const unsigned int gridSize = blockDim.x * 2 * gridDim.x;
-			sdata[tid] = 0;
-			while (i < n) {
-				sdata[tid] += g_in_data[i];
-				if (i + bsize < n) {
-					sdata[tid] += g_in_data[i + bsize];
-				}
-				i += gridSize;
-			}
-			__syncthreads();
-
-			// Perform reductions in steps, reducing thread synchronization
-			// CUDA warps aren't guaranteed to be 32, and AMD vary. warpSize from the compiler fixes that.
-			for(unsigned int s=bsize/2;s>=warpSize;s>>=1){
-				if (tid < s)  
-					sdata[tid] += sdata[tid + s];  __syncthreads();
-			}
-#if defined(__HIP_PLATFORM_AMD__) || defined(__HIP_PLATFORM_HCC__)
-#define SU2_WARP_MASK 0xffffffffffffffffULL   // 64-bit lane mask (HIP/AMD)
-#else
-#define SU2_WARP_MASK 0xffffffffU             // 32-bit lane mask (CUDA)
-#endif
-			if (tid < warpSize)
-				//Device::warpReduce_sum<T,bsize>(sdata, tid);
-			{
-				T val = sdata[tid];
-				for (int offset = warpSize/2; offset > 0; offset >>= 1)
-					val += __shfl_down_sync(SU2_WARP_MASK, val, offset);
-				if (tid == 0) sdata[0] = val;
-			}
-
-			if (tid == 0){
-				g_out_data[blockIdx.x] = sdata[0];
-			}
-		}
 }
 //Calling Functions
 //================
-double cureduce_sum_d(double *input, const unsigned int n,const unsigned short stream){
-	const unsigned int bsize=256;
-	unsigned int gsize=(n + (2 * bsize) - 1) / (2 * bsize); 
-	double *cachein, *cacheout;
-	cudaMallocAsync(&cacheout,gsize*sizeof(double),streams[stream]);
-	Kernels::reduce_sum<double,bsize><<<gsize,bsize,bsize*sizeof(double),streams[stream]>>>(input,cacheout,n);
-	while(gsize>1){
-		cudaMallocAsync(&cachein,gsize*sizeof(double),streams[stream]);
-		cudaMemcpyAsync(cachein,cacheout,gsize*sizeof(double),cudaMemcpyDefault,streams[stream]);
-		cudaFreeAsync(cacheout,streams[stream]);
-		gsize>>=1;
-		cudaMallocAsync(&cacheout,gsize*sizeof(double),streams[stream]);
-		Kernels::reduce_sum<double,bsize><<<gsize,bsize,bsize*sizeof(double),streams[stream]>>>(cachein,cacheout,gsize);
-		cudaFreeAsync(cachein,streams[stream]);
-	}
-	double output=0;
-	cudaStreamSynchronize(streams[stream]);
-	cudaMemcpyAsync(&output,cacheout,sizeof(double),cudaMemcpyDefault,streams[stream]);
-	cudaStreamSynchronize(streams[stream]);
-	cudaFreeAsync(cacheout,streams[stream]);
-	return output;
-}
 void cuDslash(Complex *phi, Complex *r, Complex *ut[nc],unsigned int *iu,unsigned int *id,
 		Complex gamval[20], const unsigned short gamin[16], double *dk[nc], Complex_f jqq, float akappa,
 		dim3 dimGrid, dim3 dimBlock){
