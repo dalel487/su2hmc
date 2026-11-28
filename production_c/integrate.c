@@ -7,6 +7,7 @@
  */
 #include <su2hmc.h>
 #include <matrices.h>
+#include <reduce.h>
 /**
  * @brief Gets average for each generator of the Lie algebra
  * @ingroup Diagnostics

@@ -270,7 +270,7 @@ extern "C"
 	 * noisy estimator.
 	 */
 	int Measure(double *pbp, double *endenf, double *denf, Complex *qq, Complex *qbqb, double res, int *itercg,\
-			Complex *ut[2], Complex_f *ut_f[2], unsigned int *iu, unsigned int *id,\
+			Complex *ut[2],Complex_f *ut_f[2], unsigned int *iu, unsigned int *id,\
 			Complex gamval[20], Complex_f gamval_f[20],	const unsigned short gamin[16],\
 			Complex *sigval,Complex_f *sigval_f, unsigned short *sigin, double *dk[2],float *dk_f[2],\
 			Complex_f jqq, float akappa,	float c_sw,Complex *Phi);
@@ -563,6 +563,20 @@ extern "C"
 	 * @post	@p dimGrid and @p dimBlock initialised
 	 */
 	void blockInit(int x, int y, int z, int t, dim3 *dimBlock, dim3 *dimGrid);
+	/**
+	 *	@brief Gets all the contributions for the number and energy density observables
+	 *
+	 *	@param[out]	xu,xd,xuu,xdd:		The four contributions
+	 *	@param[in]	ut:					Gauge fields
+	 *	@param[in]	x:						Noisy estimator
+	 *	@param[in]	xi:					@f$M^\dagger M@f$ times the noisy estimator
+	 *	@param[in]	dk4m,dk4p:			Chemical potential contributions
+	 *
+	 *	@post	@p xu, @p xd, @p xuu, @p xdd overwritten with the components of the densities
+	 */
+	void cuDensities(double *xu,double *xd,double *xuu,double *xdd,
+			Complex * ut[2],const Complex *xi, const Complex *x,
+			const double dk4m, const double dk4p);
 #endif
 #if (defined __cplusplus)
 }

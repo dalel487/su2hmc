@@ -5,8 +5,8 @@
  * @author D. Lawlor
  */
 #include	<su2hmc.h>
-#include <matrices.h>
-#include <thrust/reduce.h>
+#include <reduce.h>
+//#include <thrust/reduce.h>
 //#include <thrust/execution_policy.h>
 
 ///CUDA Device code
@@ -129,15 +129,18 @@ __host__ void cuAverage_Plaquette(double *hgs, double *hgt, Complex_f *u11t, Com
 	float *hgs_d, *hgt_d;
 	//Thrust want things in a weird format for the reduction, thus we oblige
 	cudaMallocAsync((void **)&hgs_d,kvol*sizeof(float),NULL);
-	thrust::device_ptr<float> hgs_T = thrust::device_pointer_cast(hgs_d);
+//	thrust::device_ptr<float> hgs_T = thrust::device_pointer_cast(hgs_d);
 	cudaMallocAsync((void **)&hgt_d,kvol*sizeof(float),NULL);
-	thrust::device_ptr<float> hgt_T = thrust::device_pointer_cast(hgt_d);
+//	thrust::device_ptr<float> hgt_T = thrust::device_pointer_cast(hgt_d);
 
 	Kernels::Average_Plaquette<<<dimGrid,dimBlock,0,NULL>>>(hgs_d, hgt_d, u11t, u12t, iu);
+	*hgs=0;*hgt=0;
 	cudaDeviceSynchronise();
 
-	*hgs= (double)thrust::reduce(hgs_T,hgs_T+kvol,(float)0);
-	*hgt= (double)thrust::reduce(hgt_T,hgt_T+kvol,(float)0);
+//	*hgs= (double)thrust::reduce(hgs_T,hgs_T+kvol);
+//	*hgt= (double)thrust::reduce(hgt_T,hgt_T+kvol);
+	*hgs=cureduce_sum_f(hgs_d,kvol,0);
+	*hgt=cureduce_sum_f(hgt_d,kvol,1);
 	cudaDeviceSynchronise();
 
 	cudaFreeAsync(hgs_d,streams[0]); cudaFreeAsync(hgt_d,streams[1]);
