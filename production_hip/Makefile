@@ -5,7 +5,7 @@ NVCC ?=		hipcc
 
 #TODO: HIPBLAS Path should be smarter
 IFLAGS=     -I../INCLUDE -I ./ -I../production_c $(shell gsl-config --cflags)\
-				-I /usr/include/hipblas -I /usr/include/hiprand
+				-I ${ROCM_PATH}/include/hipblas -I ${ROCM_PATH}/include/hiprand
 
 CFLAGS =	$(IFLAGS) $(shell hipconfig --cpp_config) -DUSE_GPU -D__RANLUX__ -DSA3AT -DINT_OMF2 -MMD -fPIC
 
@@ -61,11 +61,11 @@ LFLAGS	+=	-lm $(shell gsl-config --libs)
 endif
 LFLAGS	+=	-lm $(shell gsl-config --libs-without-cblas)
 
-CULFLAGS= -L/usr/lib64/rocm/lib -lamdhip64 -lhipblas #-foffload-lto #MI250X doesn't like foffload-lto with ROCm 7.2.4
+CULFLAGS= -L${ROCM_PATH}/lib -lamdhip64 -lhipblas #-foffload-lto #MI250X doesn't like foffload-lto with ROCm 7.2.4
 
 LFLAGS += -lpthread -ldl #${CULFLAGS}
 
-NVCCFLAGS+=	${IFLAGS} -w --offload-arch=gfx1030  #-foffload-lto #-expt-relaxed-constexpr 
+NVCCFLAGS+=	${IFLAGS} -w --offload-arch=gfx1034  #-foffload-lto #-expt-relaxed-constexpr 
 
 EXE=	su2hmc_HIP
 
