@@ -32,7 +32,8 @@
 #include <su2hmc.h>
 #include <reduce.h>
 
-#if defined(__HIP_PLATFORM_AMD__) && defined(__GFX9__)
+//TODO: __GFX9__ flag isn't set on the second HIP pass
+#if defined(__HIP_PLATFORM_AMD__)// && defined(__GFX9__)
 //For the less tech savvy:
 //These mask values are just saying which threads in a warp are active. It isn't the number of threads!!!
 //1 in that position means use the thread. 0 means don't.
