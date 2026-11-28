@@ -53,16 +53,11 @@ int Init(const int istart, const int iread, const float beta, const float fmu, c
 	DHalo_swap_dir(dk[0], 1, 3, UP);
 #endif
 	//Float versions
-#ifdef USE_GPU
-	cuReal_convert(dk_f[1],dk[1],kvol+halo,true,dimBlock,dimGrid);
-	cuReal_convert(dk_f[0],dk[0],kvol+halo,true,dimBlock,dimGrid);
-#else
 #pragma omp parallel for simd //aligned(dk[0],dk[1],dk_f[0],dk_f[1]:AVX)
 	for(unsigned int i=0;i<kvol+halo;i++){
 		dk_f[1][i]=(float)dk[1][i];
 		dk_f[0][i]=(float)dk[0][i];
 	}
-#endif
 	//What row of each dirac/sigma matrix contains the entry acting on element i of the spinor
 	unsigned short __attribute__((aligned(AVX))) gamin_t[4][4] =	{{3,2,1,0},{3,2,1,0},{2,3,0,1},{2,3,0,1}};
 	//Gamma Matrices in Chiral Representation
