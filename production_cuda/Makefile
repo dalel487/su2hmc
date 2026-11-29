@@ -16,7 +16,7 @@ ifeq ($(CXX),icpx)
 # or use an older Intel compiler version that doesn't include AVX10.2 intrinsics.
 $(error As of 20260924, compilation with clang based compilers fails with error: LLVM gold plugin: <inline asm>:89:1: symbol 'fatbinData' is already defined)
 $(info Host compiling with Intel Compiler)
-CFLAGS+=  -qopt-zmm-usage=high -MD -ipo -static-intel -static-libgcc \
+CFLAGS+=  -qopt-zmm-usage=high -MD -static-intel -static-libgcc \
 			-xHOST -DMKL_DIRECT_CALL -D__USE_MKL__  -qopenmp \
 			-qopenmp-simd  -use-intel-optimized-headers -diag-disable=10441
 else ifneq (,$(filter g++%,$(CXX)))
@@ -27,9 +27,8 @@ $(error As of 20260924, the nvc/nvc++ compiler fails to compile with "cuda/13.3/
 $(info Host compiling with NVIDIA C Compiler)
 CFLAGS+=		-tp=native -mp
 else ifneq (,$(filter clang++%,$(CXX)))
-$(error As of 20260924, compilation with clang based compilers fails with error: LLVM gold plugin: <inline asm>:89:1: symbol 'fatbinData' is already defined)
 $(info Host compiling with Clang)
-CFLAGS+=		-fveclib=AMDLIBM -march=native -fcommon -flto -fopenmp=libomp -fopenmp-simd -static-libgcc -Wno-exception-spec 
+CFLAGS+=		-fveclib=AMDLIBM -march=native -fcommon -fopenmp=libomp -fopenmp-simd -static-libgcc -Wno-exception-spec 
 #NVCCFLAGS+= -D_GLIBCXX_USE_CXX11_ABI=0
 else
     $(error Unknown compiler: $(CXX))
@@ -144,11 +143,11 @@ debug:		NVCCFLAGS += --resource-usage -Xptxas -O0,-v -G -g -D_DEBUG  -keep
 debug:		$(EXE)
 		 
 $(EXE): $(OBJ) ../main.c
-	$(NVCC) $(NVCCFLAGS) -std=c++17 $(IFLAGS) -ccbin $(CC) -Xcompiler "$(CFLAGS) -rdynamic" --compiler-options -D__NO_AVX10_2__  $(LFLAGS) $(CULFLAGS) $^ -o $@
+	$(NVCC) $(NVCCFLAGS) -std=c++17 $(IFLAGS) -ccbin $(CC) -Xcompiler "$(CFLAGS) -flto -rdynamic" --compiler-options -D__NO_AVX10_2__  $(LFLAGS) $(CULFLAGS) $^ -o $@
 %.o: $(CUSRC_DIR)/%.cu
 	$(NVCC) $(NVCCFLAGS) -std=c++17 $(IFLAGS) -ccbin $(CXX) -Xcompiler "$(CFLAGS)  -rdynamic" --compiler-options -D__NO_AVX10_2__ $< -dc $@
 %.o: $(CSRC_DIR)%.c
-	$(CC) $(CFLAGS) -std=gnu23 $(IFLAGS) -c $<  
+	$(CC) $(CFLAGS) -flto -std=gnu23 $(IFLAGS) -c $<  
 
 clean:
 	rm -f $(OBJ) $(COBJ) $(CUOBJ) $(CULIB) $(CLIB) $(TMP)  $(DEPS) *.cpp?.ii *.cudafe1.* *.*bin *.fatbin.c *.ptx *.sm_* *module_id \
