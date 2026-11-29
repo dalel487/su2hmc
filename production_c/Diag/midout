@@ -1,2 +1,2 @@
-0.015625	 	2.1	0.1520	0.000	1.000		0.00	0.0	1		1		1			10			0
+0.015625	 	2.1	0.1520	0.000	1.000		0.00	0.0	1		1		1			10			500
 dt				beta	akappa	jqq	c_sw		fmu	aNf	stepl	ntraj	istart	icheck	iread
