@@ -36,6 +36,8 @@
 #include <su2hmc.h>
 #include <reduce.h>
 
+///@brief	Use a larger block size for reductions.
+constexpr unsigned int __RBSIZE__=512;
 /// @todo __GFX9__ flag isn't set on the second HIP pass. Should ideally have && defined(__GFX9__)
 #if defined(__HIP_PLATFORM_AMD__)
 /// @brief Warp size
@@ -153,7 +155,7 @@ namespace Kernels{
 	 *	array.
 	 */
 	template <typename T, unsigned short blockSize, bool nIsPow2>
-		__global__ void reduce7(const T *__restrict__ g_idata, T *__restrict__ g_odata, const unsigned int n)
+		__global__ __launch_bounds__(__RBSIZE__) void reduce7(const T *__restrict__ g_idata, T *__restrict__ g_odata, const unsigned int n)
 		{
 			T *sdata = SharedMemory<T>();
 
@@ -230,8 +232,8 @@ namespace Kernels{
 		}
 }
 double cureduce_sum_d(double *input, const unsigned int n,const unsigned short stream){
-	unsigned int gsize=max(n/__BSIZE__,1);
-	const unsigned int smemSize=(__BSIZE__<=__WSIZE__)?2*__BSIZE__*sizeof(double):__BSIZE__*sizeof(double);
+	unsigned int gsize=max(n/__RBSIZE__,1);
+	const unsigned int smemSize=(__RBSIZE__<=__WSIZE__)?2*__RBSIZE__*sizeof(double):__RBSIZE__*sizeof(double);
 	double *cacheout, *output_d;
 	//Partial reduction output. One value for each thread block.
 	cudaMallocAsync(&cacheout,gsize*sizeof(double),streams[stream]);
@@ -239,8 +241,8 @@ double cureduce_sum_d(double *input, const unsigned int n,const unsigned short s
 	cudaMallocAsync(&output_d,sizeof(double),streams[stream]);
 
 	//Check if n is a power of two
-	Kernels::reduce7<double,__BSIZE__,po2><<<gsize,__BSIZE__,smemSize,streams[stream]>>>(input,cacheout,n);
-	Kernels::reduce7<double,__BSIZE__,false><<<1,__BSIZE__,smemSize,streams[stream]>>>(cacheout,output_d,gsize);
+	Kernels::reduce7<double,__RBSIZE__,po2><<<gsize,__RBSIZE__,smemSize,streams[stream]>>>(input,cacheout,n);
+	Kernels::reduce7<double,__RBSIZE__,false><<<1,__RBSIZE__,smemSize,streams[stream]>>>(cacheout,output_d,gsize);
 
 	//Don't need cacheout any more.
 	cudaFreeAsync(cacheout,streams[stream]);
@@ -253,8 +255,8 @@ double cureduce_sum_d(double *input, const unsigned int n,const unsigned short s
 	return output;
 }
 float cureduce_sum_f(float *input, const unsigned int n,const unsigned short stream){
-	unsigned int gsize=max(n/__BSIZE__,1);
-	const unsigned int smemSize=(__BSIZE__<=__WSIZE__)?2*__BSIZE__*sizeof(float):__BSIZE__*sizeof(float);
+	unsigned int gsize=max(n/__RBSIZE__,1);
+	const unsigned int smemSize=(__RBSIZE__<=__WSIZE__)?2*__RBSIZE__*sizeof(float):__RBSIZE__*sizeof(float);
 	float *cacheout, *output_d;
 	//Partial reduction output. One value for each thread block.
 	cudaMallocAsync(&cacheout,gsize*sizeof(float),streams[stream]);
@@ -262,8 +264,8 @@ float cureduce_sum_f(float *input, const unsigned int n,const unsigned short str
 	cudaMallocAsync(&output_d,sizeof(float),streams[stream]);
 
 	//Check if n is a power of two
-	Kernels::reduce7<float,__BSIZE__,po2><<<gsize,__BSIZE__,smemSize,streams[stream]>>>(input,cacheout,n);
-	Kernels::reduce7<float,__BSIZE__,false><<<1,__BSIZE__,smemSize,streams[stream]>>>(cacheout,output_d,gsize);
+	Kernels::reduce7<float,__RBSIZE__,po2><<<gsize,__RBSIZE__,smemSize,streams[stream]>>>(input,cacheout,n);
+	Kernels::reduce7<float,__RBSIZE__,false><<<1,__RBSIZE__,smemSize,streams[stream]>>>(cacheout,output_d,gsize);
 
 	//Don't need cacheout any more.
 	cudaFreeAsync(cacheout,streams[stream]);
