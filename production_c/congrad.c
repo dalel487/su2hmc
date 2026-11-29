@@ -389,7 +389,6 @@ int Congradq(int na,double res,Complex *X1,Complex *r,Complex *ud[2], Complex_f 
 				if(c_sw)
 					HbyClover(x2,x1,clover,sigval,akappa,sigin,true);
 #ifdef USE_GPU
-				cudaDeviceSynchronise();
 				cudaMemcpy(r,b0,kferm2*sizeof(Complex),cudaMemcpyDefault);
 				alignas(16) double m_one=-1.0;
 				cublasDaxpy(cublas_handle,2*kferm2,&m_one,(double *)x2,1,(double *)r,1);
@@ -420,9 +419,6 @@ int Congradq(int na,double res,Complex *X1,Complex *r,Complex *ud[2], Complex_f 
 			//Clover contribution
 			if(c_sw)
 				HbyClover(x2,x1,clover,sigval,akappa,sigin,true);
-#ifdef	USE_GPU
-			cudaDeviceSynchronise();
-#endif
 			if(fac_f!=0){
 				alignas(16) const double fac=(double)fac_f;
 #ifdef	USE_GPU
@@ -596,9 +592,6 @@ int Congradq(int na,double res,Complex *X1,Complex *r,Complex *ud[2], Complex_f 
 			//Clover contribution
 			if(c_sw)
 				HbyClover_f(x2_f,x1_f,clover_f,sigval_f,akappa,sigin,true);
-#ifdef	USE_GPU
-			cudaDeviceSynchronise();
-#endif
 			///@f$x2 =  (M^\dagger M+J^2)p@f$
 			//No point adding zero a couple of hundred times if the diquark source is zero
 			if(fac_f!=0){
@@ -921,9 +914,6 @@ int Congradp(int na, double res, Complex *Phi, Complex *xi, Complex *ud[2], Comp
 			Dslashd(x2,x1,ud,iu,id,gamval,gamin,dk,jqq,akappa);
 			if(c_sw)
 				ByClover(x2,x1,clover,sigval,akappa,sigin,true);
-#ifdef	USE_GPU
-			cudaDeviceSynchronise();
-#endif
 
 			/// @f$\alpha_d= p* (M^\dagger M)p@f$
 			if(*itercg){
@@ -1023,7 +1013,6 @@ int Congradp(int na, double res, Complex *Phi, Complex *xi, Complex *ud[2], Comp
 			cublasZdscal(cublas_handle,kferm,(double *)&beta,(cuDoubleComplex *)p,1);
 			cublasZaxpy(cublas_handle,kferm,(cuDoubleComplex *)&alpha_m,(cuDoubleComplex *)r,1,(cuDoubleComplex *)p,1);
 #endif
-			cudaDeviceSynchronise();
 #elif (defined __USE_MKL__||defined OPENBLAS||defined AMD_BLAS)
 			memset(xi_f,0,kferm*sizeof(Complex_f));
 			const Complex a = 1.0;
@@ -1069,9 +1058,6 @@ int Congradp(int na, double res, Complex *Phi, Complex *xi, Complex *ud[2], Comp
 			Dslashd_f(x2_f,x1_f,ut,iu,id,gamval_f,gamin,dk_f,jqq,akappa);
 			if(c_sw)
 				ByClover_f(x2_f,x1_f,clover_f,sigval_f,akappa,sigin,true);
-#ifdef USE_GPU
-			cudaDeviceSynchronise();
-#endif
 			//We can't evaluate \alpha on the first niterx because we need to get \beta_n.
 			if(*itercg){
 				//x*.x
@@ -1132,7 +1118,6 @@ int Congradp(int na, double res, Complex *Phi, Complex *xi, Complex *ud[2], Comp
 			alignas(16) Complex_f alpha_m=(Complex_f)(-alpha);
 #ifdef USE_GPU
 			cublasCaxpy(cublas_handle,kferm, (cuComplex *)&alpha_m,(cuComplex *) x2_f, 1,(cuComplex *) r_f, 1);
-			//cudaDeviceSynchronise();
 			//r*.r
 			cublasScnrm2(cublas_handle,kferm,(cuComplex *) r_f,1,(float *)&betan_f);
 #else
@@ -1204,7 +1189,6 @@ int Congradp(int na, double res, Complex *Phi, Complex *xi, Complex *ud[2], Comp
 			cublasCscal(cublas_handle,kferm,(cuComplex *)&beta_f,(cuComplex *)p_f,1);
 			cublasCaxpy(cublas_handle,kferm,(cuComplex *)&a,(cuComplex *)r_f,1,(cuComplex *)p_f,1);
 #endif
-			cudaDeviceSynchronise();
 #elif (defined __USE_MKL__||defined OPENBLAS||defined AMD_BLAS)
 			for(unsigned short j=0;j<nc*ngorkov;j++)
 				cblas_caxpby(kvol, &a, r_f+j*kvol, 1, &beta_f,  p_f+j*kvolHalo, 1);
