@@ -36,8 +36,10 @@ correctness at this point.
 ### HIP Conversion Progress
 -   We can run on @f$8^3\times 8@f$ on a Radeon Pro W6400 which isn`t officially suppported. @f$24^3\times 24@f$ gives
     incorrect results. We suspect this is due to the lack of xnack support on the testbed GPU.
--   The code runs successfully on all volumes on the Cosma MI300A node. However, occupancy on the MI300A is low,
-    resulting in performance slightly below that achieved by the A100 40GB GPUs on the DiRAC Tursa system.
+-   Testing on LUMI's MI250X and Cosma's MI300A/MI300X systems shows strong performance on AMD systems. Note that on
+    LUMI each MI250X is split in two. On a full MI250X there may be a slight reduction in performance due to
+    communications between the two GCDs. Interestingly the MI300A seems to run 10% faster than the MI300X. We are
+    currently investigating why.
 
 ### Building for HIP
 Building for HIP is currently a three to five step process

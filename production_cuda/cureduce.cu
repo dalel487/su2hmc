@@ -2,22 +2,25 @@
  *	@file cureduce.cu
  *	@brief	Reduction functions based of NVIDIA examples.
  *				I have made modifications to account for AMD using a wavefront size on some GPUs.
+ * @author D. Lawlor (Modifications for AMD)
  *
+ * Licence
+ * -------
  * Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
  * are met:
- *  * Redistributions of source code must retain the above copyright
+ *  - Redistributions of source code must retain the above copyright
  *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
+ *  - Redistributions in binary form must reproduce the above copyright
  *    notice, this list of conditions and the following disclaimer in the
  *    documentation and/or other materials provided with the distribution.
- *  * Neither the name of NVIDIA CORPORATION nor the names of its
+ *  - Neither the name of NVIDIA CORPORATION nor the names of its
  *    contributors may be used to endorse or promote products derived
  *    from this software without specific prior written permission.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ''AS IS'' AND ANY
  * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
  * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
  * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR
@@ -28,37 +31,50 @@
  * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
  */
 #include <su2hmc.h>
 #include <reduce.h>
 
-//TODO: __GFX9__ flag isn't set on the second HIP pass
-#if defined(__HIP_PLATFORM_AMD__)// && defined(__GFX9__)
-//For the less tech savvy:
-//These mask values are just saying which threads in a warp are active. It isn't the number of threads!!!
-//1 in that position means use the thread. 0 means don't.
-//I could write it in binary but it'd be four times longer.
-#define __WSIZE__ 64
-#define SU2_WARP_MASK 0xffffffffffffffffULL   // 64-bit lane mask (HIP/AMD)
-#define __MTYPE__ unsigned long long
+/// @todo __GFX9__ flag isn't set on the second HIP pass. Should ideally have && defined(__GFX9__)
+#if defined(__HIP_PLATFORM_AMD__)
+/// @brief Warp size
+constexpr unsigned short __WSIZE__=32;
+/// @brief Warp mask
+/// @remark These mask values are just saying which threads in a warp are active. It isn't the number of threads!!!
+/// 1 in that position means use the thread. 0 means don't.
+constexpr unsigned long SU2_WARP_MASK=0xffffffffffffffffULL;   // 64-bit lane mask (HIP/AMD)
+/// @brief Mask type
+typedef unsigned long long __MTYPE__;
 #else
-#define __WSIZE__ 32
-#define SU2_WARP_MASK 0xffffffffU             // 32-bit lane mask (CUDA)
-#define __MTYPE__ unsigned 
+/// @brief Warp size
+constexpr unsigned short __WSIZE__=32;
+/// @brief Warp mask
+/// @remark These mask values are just saying which threads in a warp are active. It isn't the number of threads!!!
+/// 1 in that position means use the thread. 0 means don't.
+constexpr unsigned int SU2_WARP_MASK=0xffffffffU;             // 32-bit lane mask (CUDA)
+/// @brief Mask type
+typedef unsigned int __MTYPE__;
 #endif	
 
-//Bitwise, 2^N = 100...000  and (2^N-1)=0111...111. 
 #if (kvol & (kvol-1))
-#define po2 false
+/// @brief Bitwise, 2^N = 100...000  and (2^N-1)=0111...111. So subtracting the two and doing a bitwise AND tells us if
+/// the first value is a power of two (power of two will give zero).
+constexpr bool po2=false;
 #warning	Reduction note: Lattice volumne is NOT a power of two.
 #else
-#define po2 true
+/// @brief Bitwise, 2^N = 100...000  and (2^N-1)=0111...111. So subtracting the two and doing a bitwise AND tells us if
+/// the first value is a power of two (power of two will give zero).
+constexpr bool po2=true;
 #warning	Reduction note: Lattice volumne is a power of two
 #endif
 
 namespace Device{
 	/**
-	 * @brief What's going on here is we add threads separated by offset. If the offset goes out of bounds the values of
+	 * @brief Reduction locally within a warp
+	 *
+	 * @paragraph<What's going on?>
+	 * What's going on here is we add threads separated by offset. If the offset goes out of bounds the values of
 	 * those threads just get added to themselves.
 	 * 
 	 * For NVIDIA with 32 threads in a warp that means
@@ -73,8 +89,9 @@ namespace Device{
 	 *
 	 *	@return	@p mySum. Note that while we use all threads for summing, only the lowest indexed thread in a warp contains
 	 *	the actual sum. That value needs to be extracted later.
-	*/
-	template <class T> __device__ __forceinline__ T warpReduceSum(__MTYPE__ mask, T mySum)
+	 */
+	template <typename T> 
+	__device__ __forceinline__ T warpReduceSum(__MTYPE__ mask, T mySum)
 	{
 		for (int offset = __WSIZE__ / 2; offset > 0; offset >>= 1) {
 			mySum += __shfl_down_sync(mask, mySum, offset);
@@ -82,12 +99,13 @@ namespace Device{
 		return mySum;
 	}
 }
+
 namespace Kernels{
 	/**
 	 *  @brief Utility class used to avoid linker errors with extern
 	 *	 unsized shared memory arrays with templated type
 	 */
-	template <class T> struct SharedMemory
+	template <typename T> struct SharedMemory
 	{
 		__device__ inline operator T *()
 		{

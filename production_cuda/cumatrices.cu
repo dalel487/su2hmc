@@ -9,12 +9,6 @@
 #include <matrices.h>
 #include	<thrust_complex.h>
 
-#ifdef __HIP_PLATFORM_AMD__
-#define HDSLASH_ATTR __attribute__((amdgpu_waves_per_eu(1,2)))
-#else
-#define HDSLASH_ATTR
-#endif
-
 namespace Kernels{
 
 #ifdef __HIP_PLATFORM_AMD__
