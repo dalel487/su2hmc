@@ -29,20 +29,21 @@ All GPU kernels can be found in `production_cuda`. There are a few quirks to be 
   used kernels.
 - One may need to tweak the paths in the Makefile for CUDA headers and libraries.
 
-## HIP Notes (EXPERIMENTAL)
+## HIP Notes
 We have made progress in getting the code ready for HIP. However it is not fully tested yet and we make no guarantees on
 correctness at this point.
 
 ### HIP Conversion Progress
 -   We can run on @f$8^3\times 8@f$ on a Radeon Pro W6400 which isn`t officially suppported. @f$24^3\times 24@f$ gives
-    incorrect results. We suspect this is due to the lack of xnack support on the testbed GPU.
+    incorrect results, with the conjugate gradient failing to converge. We suspect this is due to the lack of xnack
+    support on the testbed GPU.
 -   Testing on LUMI's MI250X and Cosma's MI300A/MI300X systems shows strong performance on AMD systems. Note that on
     LUMI each MI250X is split in two. On a full MI250X there may be a slight reduction in performance due to
     communications between the two GCDs. Interestingly the MI300A seems to run 10% faster than the MI300X. We are
     currently investigating why.
 
 ### Building for HIP
-Building for HIP is currently a three to five step process
+Building for HIP is currently a three to six step process
 
 1.  To ensure the original cuda source code is uncorrupted, we recommend first checking out the latest master branch with
     no alterations. 
