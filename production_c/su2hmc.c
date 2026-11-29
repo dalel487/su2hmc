@@ -94,7 +94,7 @@ int Init(const int istart, const int iread, const float beta, const float fmu, c
 
 	if(iread){
 		if(!rank) printf("Calling Par_sread() for configuration: %i\n", iread);
-		Par_sread(iread, beta, fmu, akappa, ajq,c_sw,u[0],u[1],ut[0],ut[1]);
+		Par_sread(iread, beta, fmu, akappa, ajq,c_sw,u[0],u[1],u[0],u[1]);
 		Par_ranset(&seed,iread);
 	}
 	else{
@@ -102,11 +102,11 @@ int Init(const int istart, const int iread, const float beta, const float fmu, c
 		if(istart==0){
 			//Initialise a cold start to zero
 			//memset is safe to use here because zero is zero 
-#pragma omp parallel for simd //aligned(ut[0]:AVX) 
+#pragma omp parallel for simd //aligned(u[0]:AVX) 
 										//Leave it to the GPU?
 			for(unsigned int i=0; i<kvol;i++)
 				for(unsigned short mu=0;mu<ndim;mu++){
-					ut[0][i+kvolHalo*mu]=1+0*I;	ut[1][i+kvolHalo*mu]=0+0*I;
+					u[0][i+kvol*mu]=1+0*I;	u[1][i+kvol*mu]=0+0*I;
 				}
 		}
 		else if(istart>0){
@@ -114,15 +114,15 @@ int Init(const int istart, const int iread, const float beta, const float fmu, c
 #ifdef __RANLUX__
 			for(unsigned int i=0; i<kvol;i++)
 				for(unsigned short mu=0;mu<ndim;mu++){
-					ut[0][i+kvolHalo*mu]=2*(gsl_rng_uniform(ranlux_instd)-0.5+I*(gsl_rng_uniform(ranlux_instd)-0.5));
-					ut[1][i+kvolHalo*mu]=2*(gsl_rng_uniform(ranlux_instd)-0.5+I*(gsl_rng_uniform(ranlux_instd)-0.5));
+					u[0][i+kvol*mu]=2*(gsl_rng_uniform(ranlux_instd)-0.5+I*(gsl_rng_uniform(ranlux_instd)-0.5));
+					u[1][i+kvol*mu]=2*(gsl_rng_uniform(ranlux_instd)-0.5+I*(gsl_rng_uniform(ranlux_instd)-0.5));
 				}
 			//Last resort, Numerical Recipes' Ran2
 #else
 			for(unsigned int i=0; i<kvol;i++)
 				for(unsigned short mu=0;mu<ndim;mu++){
-					ut[0][i+kvolHalo*mu]=2*(ran2(&seed)-0.5+I*(ran2(&seed)-0.5));
-					ut[1][i+kvolHalo*mu]=2*(ran2(&seed)-0.5+I*(ran2(&seed)-0.5));
+					u[0][i+kvol*mu]=2*(ran2(&seed)-0.5+I*(ran2(&seed)-0.5));
+					u[1][i+kvol*mu]=2*(ran2(&seed)-0.5+I*(ran2(&seed)-0.5));
 				}
 #endif
 		}
@@ -134,6 +134,24 @@ int Init(const int istart, const int iread, const float beta, const float fmu, c
 		cudaGetDevice(&device);
 		//cudaMemPrefetchAsync(ut[0], ndim*kvol*sizeof(Complex),device,streams[0]);
 		//cudaMemPrefetchAsync(ut[1], ndim*kvol*sizeof(Complex),device,streams[1]);
+#endif
+//CLUNKY HACK! Reunitarise expects a halo. I could fix it, but intead I'll copy u into ut, reunitatise and then copy
+//back
+#ifdef USE_GPU
+#if (nproc>1) //Strided for multi-GPU
+		for(unsigned short mu=0;mu<ndim;mu++){
+			cudaMemcpy(ut[0]+kvolHalo*mu, u[0]+kvol*mu, kvol*sizeof(Complex),cudaMemcpyDefault);
+			cudaMemcpy(ut[1]+kvolHalo*mu, u[1]+kvol*mu, kvol*sizeof(Complex),cudaMemcpyDefault);
+		}
+#else
+		cudaMemcpy(ut[0], u[0], ndim*kvol*sizeof(Complex),cudaMemcpyDefault);
+		cudaMemcpy(ut[1], u[1], ndim*kvol*sizeof(Complex),cudaMemcpyDefault);
+#endif
+#else
+		for(unsigned short mu=0;mu<ndim;mu++){
+			memcpy(ut[0]+kvolHalo*mu, u[0]+kvol*mu, kvol*sizeof(Complex));
+			memcpy(ut[1]+kvolHalo*mu, u[1]+kvol*mu, kvol*sizeof(Complex));
+		}
 #endif
 		//Send trials to accelerator for reunitarisation
 		Reunitarise(ut);
